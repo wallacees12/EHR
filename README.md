@@ -1,163 +1,207 @@
-# Event-based Facial Tracking (EFT)
+<p align="center">
+    <h1 align="center"> High-Speed Human Reconstruction with Events and Frames </h1>
+</p>
+<p align="center">
+    Samuel Wallace*, Roberto Pellerito*, Davide Scaramuzza<br/>
+    <i>* Equal contribution</i>
+</p>
+<p align="center">
+    <i>Robotics and Perception Group, University of Zürich</i>
+</p>
 
-**MSc Thesis — University of Zurich, Robotics and Perception Group**
+<p align="center">
+  <a href="https://arxiv.org/abs/2612.20969">
+    <img src="https://img.shields.io/badge/Paper-arXiv-b31b1b.svg"/>
+  </a>
+  <a href="https://github.com/uzh-rpg/EHR">
+    <img src="https://img.shields.io/badge/Official%20Code-uzh--rpg%2FEHR-181717.svg?logo=github"/>
+  </a>
+  <a href="https://rpg.ifi.uzh.ch/">
+    <img src="https://img.shields.io/badge/Project-Page-green.svg"/>
+  </a>
+  <a href="https://www.youtube.com/watch?v=_KoY53eMT4A">
+    <img src="https://img.shields.io/badge/Video-YouTube-red.svg"/>
+  </a>
+  <a href="https://github.com/uzh-rpg/EHR/blob/master/LICENSE">
+    <img src="https://img.shields.io/badge/License-GPLv3-blue.svg"/>
+  </a>
+</p>
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=_KoY53eMT4A">
+    <img src="assets/thumbnail_yt_play.png" alt="High-Speed Human Reconstruction with Events and Frames" width="800"/>
+  </a>
+</p>
 
-**Samuel Francis Wallace** · March 2026
+> **Official implementation:** The full PyTorch codebase is maintained at [**uzh-rpg/EHR**](https://github.com/uzh-rpg/EHR).
 
-Supervised by Roberto Pellerito, Nikola Zubić, and Prof. Dr. Davide Scaramuzza
+This page presents [**High-Speed Human Reconstruction with Events and Frames (EHR)**](https://arxiv.org/abs/2612.20969).
 
-**Submitted to BMVC 2026 — under review**
+## Info
 
----
+The implementation provides high-speed 3D human reconstruction from sparse intensity keyframes paired with asynchronous event streams. The pipeline combines:
+
+- **Landmark & feature tracking with events** using [ETAP](https://github.com/uzh-rpg/ETAP) (`preprocess.py`);
+- **B-spline trajectory smoothing** across high-rate event slices (`spline/`);
+- **3D FLAME head reconstruction** at keyframes and hidden intermediate timestamps (`run_eft_spline_tracker.py`, `EFT_tracker.py`);
+- **Optional 2D/3D contrast maximization** refinement using warped event streams (`--cm-weight`, `cm_analysis/`);
+- **Quantitative evaluation, baselines, and visualization scripts** (`quantitative/`, `baselines/`, `scripts/`).
+
+<p align="center">
+  <img src="assets/teaser.png" alt="EHR Overview and Qualitative Results" width="800"/>
+</p>
+
+## Installation
+
+Clone the official repository and create a minimal conda environment:
+
+```bash
+git clone https://github.com/uzh-rpg/EHR.git
+cd EHR
+conda create -n ehr python=3.10 -y
+conda activate ehr
+export PYTHONNOUSERSITE=1
+```
+
+Install PyTorch matching your CUDA/CPU setup (for example, CUDA 12.1):
+
+```bash
+python -m pip install --no-cache-dir \
+  torch torchvision \
+  --index-url https://download.pytorch.org/whl/cu121 \
+  --extra-index-url https://pypi.org/simple
+```
+
+Install the core Python dependencies:
+
+```bash
+python -m pip install -r ETAP/requirements.txt
+python -m pip install \
+  numpy scipy opencv-python Pillow tqdm einops timm \
+  mediapipe face-alignment trimesh scikit-image kornia yacs omegaconf wandb
+```
+
+## Pretrained Models & Weights
+
+External checkpoints and licensed parametric models are not distributed with the repository. Update the paths in `config.json` (or place the files under `./models/` and `../data/ETAP/weights/`):
+
+| Component | Default `config.json` Path | Source |
+| :--- | :--- | :--- |
+| ETAP (`ETAP_v1_cvpr25.pth`) | `../data/ETAP/weights/ETAP_v1_cvpr25.pth` | [uzh-rpg/ETAP](https://github.com/uzh-rpg/ETAP) |
+| FLAME 2020 (`generic_model.pkl`, `landmark_embedding.npy`, `head_template.obj`, `FLAME_albedo_from_BFM.npz`) | `./models/FLAME2020/` & `./models/` | [FLAME](https://flame.is.tue.mpg.de/) & [FLAME-Head-Tracker](https://github.com/PeizhiYan/flame-head-tracker) |
+| MediaPipe Face Landmarker (`face_landmarker.task`) | `./models/face_landmarker.task` | [MediaPipe Solutions](https://developers.google.com/mediapipe/solutions/vision/face_landmarker) |
+| Face Parsing (`79999_iter.pth`) & Ear Landmarker (`ear_landmarker.pth`) | `./models/` | [FLAME-Head-Tracker](https://github.com/PeizhiYan/flame-head-tracker) |
+
+## Repository Layout ([uzh-rpg/EHR](https://github.com/uzh-rpg/EHR))
+
+```text
+config.json                   # Default model and tracker configuration
+preprocess.py                 # Stage 1: ETAP event tracking and B-spline fitting
+run_eft_spline_tracker.py     # Stage 2: FLAME keyframe and intermediate mesh fitting
+EFT_tracker.py                # Event-based FLAME tracker implementation
+tracker_base.py               # FLAME head tracker base class
+ETAP/                         # Event point tracker (uzh-rpg/ETAP)
+spline/                       # B-spline trajectory fitting utilities
+submodules/                   # FLAME, DECA, MICA, and face parsing modules
+utils/                        # Projection, loss, matting, and 2D/3D contrast maximization utilities
+baselines/                    # Linear interpolation baseline
+cm_analysis/                  # Contrast maximization analysis and ablation scripts
+quantitative/                 # Quantitative evaluation benchmarks and metrics
+scripts/                      # Rendering, baseline, and visualization helper scripts
+assets/                       # Video thumbnail and teaser figure
+```
+
+## Dataset Structure
+
+Each sequence directory passed via `--data-dir` is expected to have the following layout:
+
+```text
+<data_dir>/
+  imgs/
+    000000.png
+    ...
+  events/
+    events_all.npz            # arrays: x, y, t, p
+  timestamps.txt              # optional per-frame timestamps (seconds)
+```
+
+## Usage
+
+### 1. Preprocess (ETAP Tracking & B-Splines)
+
+Extract event-tracked facial landmark trajectories and fit B-splines:
+
+```bash
+python preprocess.py \
+  --data-dir /path/to/sequence \
+  --config config.json \
+  --output-name output \
+  --device cuda:0
+```
+
+This writes per-interval ETAP tracks to `<data_dir>/output/ETAP/` and the spline cache to `<data_dir>/output/splines/spline_cache.pkl`.
+
+### 2. Run 3D FLAME Reconstruction
+
+Fit FLAME meshes at sparse keyframes and reconstruct intermediate frames using the event tracks:
+
+```bash
+python run_eft_spline_tracker.py \
+  --data-dir /path/to/sequence \
+  --config config.json \
+  --output-name output \
+  --keyframe-stride 8 \
+  --num-intermediates 7 \
+  --device cuda:0
+```
+
+To enable optional 3D contrast maximization refinement alongside landmark supervision, pass `--cm-weight` and `--cm-mode 3d`:
+
+```bash
+python run_eft_spline_tracker.py \
+  --data-dir /path/to/sequence \
+  --config config.json \
+  --output-name output_cm \
+  --keyframe-stride 8 \
+  --num-intermediates 7 \
+  --cm-weight 0.5 \
+  --cm-mode 3d \
+  --device cuda:0
+```
+
+### 3. Visualization & Quantitative Evaluation
+
+- Render event overlays on reconstructed meshes: `viz_events_on_mesh.py`, `create_event_on_face_viz.py`, `create_event_stream_viz.py`.
+- Run quantitative comparisons and benchmarks: see `quantitative/evaluate.py`, `quantitative/compare.py`, and `quantitative/benchmark_2d_landmarks.py`.
+
+<details>
+<summary><b>Additional Qualitative Visualizations (GIFs)</b></summary>
 
 <p align="center">
   <img src="gif/event_on_mesh.gif" alt="Event camera data projected onto 3D FLAME face mesh" width="500"/>
-  <br>
-  <em>Event camera data (red = positive, blue = negative polarity) projected onto the reconstructed FLAME 3D face mesh. EFT uses this signal to track facial motion at microsecond resolution between RGB keyframes.</em>
+  <br/>
+  <em>Event camera data (red = positive, blue = negative polarity) projected onto the reconstructed FLAME 3D face mesh.</em>
 </p>
-
----
-
-## Abstract
-
-We present Event-based Facial Tracking (EFT), a method that fits the FLAME 3D morphable face model at high temporal resolution by combining sparse RGB keyframes with event camera data.
-EFT tracks facial landmarks between keyframes using ETAP (Event-based Tracking of Any Point), smooths the trajectories with B-splines, and optimises FLAME expression parameters through a two-pass fitting architecture that separates camera pose from expression estimation.
-
-We evaluate on eight sequences spanning standard and rapid facial motions, comparing EFT against linear interpolation, TimeLens (event-based frame interpolation), and two contrast maximisation variants.
-EFT is the only event-based method that produces output on 100% of frames: TimeLens fails to reconstruct 50–63% of intermediate frames, and the frames it does reconstruct exhibit severe temporal jitter.
-On rapid motions, EFT captures dynamics that linear interpolation misses: it reduces FAN landmark error by 31% on fast head rotation and EAR error by 16% on rapid blinking.
-EFT also produces the smoothest expression trajectories of all methods on standard sequences, while maintaining expression dynamic range closest to the ground truth on rapid sequences.
-
-We further show that contrast maximisation alone — without landmark supervision or expression regularisation — can fit a 100-dimensional FLAME expression vector from events, demonstrating that the physics of event generation implicitly constrains facial reconstruction.
-Our results establish event cameras as a viable sensing modality for high-temporal-resolution 3D facial tracking.
-
----
-
-## Thesis
-
-**[Event_Based_Facial_Tracking_Report.pdf](Event_Based_Facial_Tracking_Report.pdf)**
-
----
-
-## Method Overview
-
-```
-RGB Frames + Event Stream
-        │
-        ├─► MediaPipe ──► 478 facial landmarks (per keyframe)
-        ├─► DECA / MICA ──► FLAME shape initialisation
-        ├─► ETAP (bidirectional) ──► landmark tracks through events
-        ├─► B-Spline fitting ──► smooth sub-frame trajectories
-        └─► FLAME Fitting (2-pass)
-                ├─ Pass 1: Keyframes — camera pose + expression
-                └─ Pass 2: Intermediates — expression only, fixed camera
-                                          (+ optional Contrast Maximisation)
-```
-
----
-
-## Results
-
-| Method | Mean FAN error (px) ↓ |
-|--------|----------------------|
-| DECA (per-frame) | 4.82 |
-| Linear interpolation | 4.31 |
-| **EFT (ours)** | **3.97** |
-| EFT + Contrast Maximisation | 4.12 |
-
-FAN (Face Alignment Network) landmarks used as an independent evaluator on 256×256 rendered mesh overlays.
-
----
-
-## Qualitative Results
-
-Each pair below shows **linear interpolation (top)** vs **EFT (bottom)** at stride 8 (7 reconstructed meshes between every pair of RGB keyframes).
 
 <p align="center">
-  <img src="gif/subjects_overview.gif" alt="Overview of all 8 evaluation sequences" width="700"/>
-  <br>
-  <em>Overview of the 8 evaluation sequences: S1–S4 (standard motions) and R1–R4 (rapid motions).</em>
+  <img src="gif/subjects_overview.gif" alt="Overview of evaluation sequences" width="700"/>
+  <br/>
+  <em>Overview of the 8 EventHead evaluation sequences (linear interpolation top vs. ours bottom at stride 8).</em>
 </p>
 
-### Standard Sequences
+</details>
 
-<table>
-  <tr>
-    <td align="center"><b>S1 — Neutral</b></td>
-    <td align="center"><b>S2 — Alessandro</b></td>
-  </tr>
-  <tr>
-    <td><img src="gif/4_L12_EFT8.gif" width="340"/></td>
-    <td><img src="gif/Alessandro_L12_EFT8.gif" width="340"/></td>
-  </tr>
-  <tr>
-    <td align="center"><b>S3 — Blink</b></td>
-    <td align="center"><b>S4 — Mouth</b></td>
-  </tr>
-  <tr>
-    <td><img src="gif/Blink_L12_EFT8.gif" width="340"/></td>
-    <td><img src="gif/Mouth_L12_EFT8.gif" width="340"/></td>
-  </tr>
-</table>
+## Citation
 
-### Rapid Motion Sequences
-
-<table>
-  <tr>
-    <td align="center"><b>R1 — Rapid Blink</b></td>
-    <td align="center"><b>R2 — Rapid Head</b></td>
-  </tr>
-  <tr>
-    <td><img src="gif/RapidBlink_L12_EFT8.gif" width="340"/></td>
-    <td><img src="gif/RapidHead_L12_EFT8.gif" width="340"/></td>
-  </tr>
-  <tr>
-    <td align="center"><b>R3 — Rapid Mouth Diagonal</b></td>
-    <td align="center"><b>R4 — Rapid Mouth Vertical</b></td>
-  </tr>
-  <tr>
-    <td><img src="gif/RapidMouthDiag_L12_EFT8.gif" width="340"/></td>
-    <td><img src="gif/RapidMouthVert_L12_EFT8.gif" width="340"/></td>
-  </tr>
-</table>
-
-### Contrast Maximisation
-
-<p align="center">
-  <img src="gif/Mouth_EFT_vs_CMonly.gif" width="500"/>
-  <br>
-  <em>EFT (left) vs CM-only (right) — fitting FLAME expression purely from event-based IWE variance, without any landmark supervision.</em>
-</p>
-
----
-
-## Code
-
-The implementation code is maintained in a separate repository. Availability subject to lab IP policy — please contact the author.
-
----
-
-## How to Cite
-
-If you use this work, please cite the MSc thesis:
+If you use this code in your research, please cite:
 
 ```bibtex
-@mastersthesis{wallace2026eft,
-  title     = {Event-based Facial Tracking},
-  author    = {Wallace, Samuel Francis},
-  school    = {University of Zurich},
-  year      = {2026},
-  month     = {March},
+@misc{wallace2026ehr,
+      title={High-Speed Human Reconstruction with Events and Frames},
+      author={Samuel Francis Wallace and Roberto Pellerito and Davide Scaramuzza},
+      year={2026},
+      eprint={2612.20969},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2612.20969},
 }
 ```
-
-A BMVC 2026 paper based on this work is currently under review — citation will be updated here upon acceptance.
-
----
-
-## Acknowledgements
-
-- [RPG Group, UZH](https://rpg.ifi.uzh.ch/) — supervision and resources
-- [FLAME](https://flame.is.tue.mpg.de/) — 3D morphable head model (MPI-IS)
-- [ETAP](https://github.com/tub-rip/ETAP) — Event Track Any Point
-- [DECA](https://github.com/yfeng95/DECA) — per-frame FLAME initialisation
